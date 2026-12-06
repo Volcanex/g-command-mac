@@ -2,29 +2,95 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self'; connect-src *">
 <title>G-Command</title>
 <meta name="g-command" content="">
 <script src="command.js"></script>
 <link rel="stylesheet" href="static/g/g.css">
-<script defer src="static/g/g-ui.js"></script>
 <style>
   html, body { height: 100%; }
-  body { display: flex; align-items: center; justify-content: center; }
+  body { display: flex; align-items: center; justify-content: center; -webkit-app-region: drag; }
+  .wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+  .orb { position: relative; width: 72px; height: 72px; display: grid; place-items: center; }
+  .orb img { width: 40px; height: 40px; opacity: .9; animation: breathe 3.2s ease-in-out infinite; }
+  .orb::before, .orb::after {
+    content: ""; position: absolute; inset: 0; border-radius: 50%;
+    border: 1px solid var(--text-placeholder); opacity: 0;
+    animation: ripple 3.2s ease-out infinite;
+  }
+  .orb::after { animation-delay: 1.6s; }
+  @keyframes ripple { 0% { transform: scale(.55); opacity: .5; } 100% { transform: scale(1.6); opacity: 0; } }
+  @keyframes breathe { 0%,100% { transform: scale(1); opacity: .75; } 50% { transform: scale(1.06); opacity: 1; } }
+  .title { font-size: var(--font-size-ui); font-weight: 500; }
+  .desc { font-size: 12px; color: var(--text-secondary); max-width: 320px; min-height: 1.4em; transition: opacity .4s ease; }
+  .meta { font-size: 11px; color: var(--text-placeholder); font-variant-numeric: tabular-nums; }
+  .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--text-placeholder); transition: background .4s ease; }
+  .dot.on { background: var(--green-9, #30a46c); }
+  body.back .orb img { animation: none; opacity: 1; transform: scale(1.08); transition: transform .4s ease; }
+  @media (prefers-reduced-motion: reduce) { .orb img, .orb::before, .orb::after { animation: none; } .orb::before { opacity: .3; } }
 </style>
 </head>
 <body>
-  <div class="empty">
-    <div class="e-title" id="title">Server did not answer</div>
-    <div class="e-desc" id="desc"></div>
-    <button class="btn btn-sm btn-secondary" id="retry">Try again</button>
+  <div class="wrap">
+    <div class="orb"><img src="static/g/brand/mark.svg" alt=""></div>
+    <div class="title" id="title">Reconnecting</div>
+    <div class="desc" id="desc"></div>
+    <div class="meta"><span class="dot" id="dot"></span><span id="meta">Waiting for network</span></div>
   </div>
   <script>
     const q = new URLSearchParams(location.search);
-    document.getElementById('title').textContent = `${q.get('server') || 'The server'} did not answer`;
-    document.getElementById('desc').textContent =
-      `The page could not load (${q.get('reason') || 'network error'}). Check the connection, then try again.`;
-    document.getElementById('retry').addEventListener('click', () => { location.href = q.get('url'); });
+    const url = q.get('url');
+    const server = q.get('server') || 'the server';
+    const reason = q.get('reason') || 'network error';
+    const offline = /INTERNET_DISCONNECTED|NETWORK_CHANGED|ADDRESS_UNREACHABLE/.test(reason) || !navigator.onLine;
+    const $ = (id) => document.getElementById(id);
+    $('title').textContent = `Reconnecting to ${server}`;
+    $('desc').textContent = offline
+      ? 'This Mac is offline. The page comes back by itself when the network returns.'
+      : `${server} did not answer (${reason}). Retrying by itself.`;
+
+    // Backoff 1s, 2s, 4s ... capped at 10s; any 'online' event or focus retries at once.
+    let delay = 1000, timer = null, tick = null, busy = false, attempts = 0;
+    const since = Date.now();
+    const fmt = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`; };
+
+    async function probe() {
+      if (busy || !url) return;
+      busy = true; clearTimeout(timer); clearInterval(tick);
+      attempts++;
+      $('meta').textContent = 'Checking…';
+      let ok = false;
+      if (navigator.onLine) {
+        const ctl = new AbortController();
+        const t = setTimeout(() => ctl.abort(), 5000);
+        try { await fetch(url, { mode: 'no-cors', cache: 'no-store', signal: ctl.signal }); ok = true; } catch {}
+        clearTimeout(t);
+      }
+      busy = false;
+      if (ok) {
+        document.body.classList.add('back');
+        $('dot').classList.add('on');
+        $('meta').textContent = 'Back online';
+        setTimeout(() => location.replace(url), 250);
+        return;
+      }
+      schedule();
+    }
+
+    function schedule() {
+      const due = Date.now() + delay;
+      const show = () => {
+        const left = Math.max(0, due - Date.now());
+        $('meta').textContent = `${navigator.onLine ? 'Retrying' : 'Waiting for network'} in ${Math.ceil(left / 1000)}s · down ${fmt(Date.now() - since)}`;
+      };
+      show(); tick = setInterval(show, 1000);
+      timer = setTimeout(probe, delay);
+      delay = Math.min(delay * 2, 10000);
+    }
+
+    addEventListener('online', () => { delay = 1000; probe(); });
+    addEventListener('focus', () => { if (!busy) { delay = 1000; probe(); } });
+    probe();
   </script>
 </body>
 </html>
