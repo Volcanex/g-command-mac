@@ -6,6 +6,9 @@ version = "0.1.0"
 description = "G-System desktop app: g-command-web in a native window, alert spine notifications and a menu-bar status panel."
 license = { file = "LICENSE" }
 
-[tool.g-core]
-design = "g-system@1.5.0"
+[tool.gcore]
+kind = "app"
+instance = "gp-core"
+libs = []
+design = "g-design@1.6.0"
 depends = ["ntfy"]
